@@ -42,6 +42,21 @@ If the camera's frame interval is a whole multiple of four pattern steps, the tw
 
 The pattern covers a large area and reverses many cells every refresh. Showing it requires an explicit acknowledgement from the operator, the default panel covers 35% of the shorter screen edge, and Escape removes it at any time. The guidance this is measured against depends on the viewer's distance from the screen, which nothing here knows, so these are mitigations and not a claim of compliance.
 
+## Runtime capability for other extensions
+
+Another unsandboxed extension can drive the pattern display and the decoder without blocks. This extension publishes `Scratch.vm.runtime.kubohiroyaTimeSpaceSyncCapability` (version `1`) when it is constructed. `requireVersion(1)` returns the capability and any other number throws, so a consumer states which contract it was written against.
+
+| Member | Does |
+|---|---|
+| `patternProfile()` | The pattern profile in use |
+| `showPattern(acknowledgement)` / `hidePattern()` | Shows or removes the full-screen pattern. `acknowledgement` is `{acknowledgedByOperator: true, acknowledgedAtUs}` and must come from the operator, as with the SHOW consent |
+| `patternShown()` / `patternRefreshUs()` | Whether it is up, and the display refresh interval in microseconds |
+| `startDecoder({cameraId, referenceId, calibrationSeconds, displayRefreshUs, refreshUncertaintyUs, displayDomain?, intrinsicProfileId?})` / `stopDecoder()` | Starts and stops the decoder, as the start blocks do. `displayRefreshUs` is supplied, never assumed |
+| `decoderState()` / `decoderError()` | `idle`, `acquiring-camera`, `calibrating`, `ready` or `error`, and the error code |
+| `takeObservation()` / `drainObservations()` | Removes the oldest queued `twtss/optical-time-observation`, or all of them |
+
+The `@kubohiroya/turbowarp-time-space-sync/runtime` sub-entry carries only the declarations and constants a consumer needs: `readTimeSpaceSyncCapability(runtime)` (returns `undefined` when the extension is not loaded), `runtimeCapabilityKey`, `runtimeCapabilityVersion`, `timeSpaceSyncExtensionId`, `TimeSpaceSyncCapabilityV1`, the observation, correspondence and placement types, and the error code tables. Import it instead of copying the shapes; it does not pull in the extension.
+
 ## Planned implementation
 
 See [the Japanese implementation proposal](README.ja.md) for responsibilities, dependencies, acceptance criteria and rollback. The proposal is also copied below so this entrypoint records the intended work.

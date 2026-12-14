@@ -20,6 +20,21 @@ globalThis.__TWTSS_FEATURE_FLAGS__ = {opticalTimeSyncV1: true, placementSolveV1:
 
 全画面パターンは広い面積を毎リフレッシュ反転させます。表示には操作者の明示的な同意が必要で、既定のパネルは画面短辺の35%、Escapeでいつでも撤去できます。判定基準は視距離に依存し、それをこの処理の中の何も知らないため、これらは緩和であって適合の主張ではありません。
 
+## 他の拡張から使う runtime capability
+
+他のunsandboxed拡張は、blockを使わずにパターン表示とデコーダーを操作できます。この拡張は、構築時に`Scratch.vm.runtime.kubohiroyaTimeSpaceSyncCapability`（version `1`）を公開します。`requireVersion(1)`はcapabilityを返し、他の数値は例外を投げるので、利用側はどの契約に対して書かれたかを明示できます。
+
+| メンバー | 内容 |
+|---|---|
+| `patternProfile()` | 使っているパターンプロファイル |
+| `showPattern(acknowledgement)` / `hidePattern()` | 全画面パターンの表示と撤去。`acknowledgement`は`{acknowledgedByOperator: true, acknowledgedAtUs}`で、SHOW入力による同意と同じく操作者の同意に基づく値を渡す |
+| `patternShown()` / `patternRefreshUs()` | 表示中かどうかと、表示のリフレッシュ間隔（マイクロ秒） |
+| `startDecoder({cameraId, referenceId, calibrationSeconds, displayRefreshUs, refreshUncertaintyUs, displayDomain?, intrinsicProfileId?})` / `stopDecoder()` | 開始blockと同じくデコーダーを開始・停止する。`displayRefreshUs`は仮定せず必ず渡す |
+| `decoderState()` / `decoderError()` | `idle`・`acquiring-camera`・`calibrating`・`ready`・`error`のいずれかと、エラーコード |
+| `takeObservation()` / `drainObservations()` | 溜まった`twtss/optical-time-observation`を、最古の1件、またはすべて取り出す |
+
+`@kubohiroya/turbowarp-time-space-sync/runtime`サブエントリには、利用側に必要な宣言と定数だけがあります。`readTimeSpaceSyncCapability(runtime)`（拡張が読み込まれていなければ`undefined`を返す）、`runtimeCapabilityKey`、`runtimeCapabilityVersion`、`timeSpaceSyncExtensionId`、`TimeSpaceSyncCapabilityV1`、観測・時刻対応・配置の型、エラーコード表です。形を自前で写さずこれを使ってください。拡張本体は読み込まれません。
+
 ### 目的
 
 時刻対応とカメラ配置の校正を提供するTurboWarp拡張として開発する。
