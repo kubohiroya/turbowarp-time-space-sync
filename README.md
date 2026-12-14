@@ -16,6 +16,10 @@ Optical time correspondence and camera placement calibration for TurboWarp. This
 
 Requires two physical screens/computers, a camera, HTTPS/permission, compatible exposure and matching pattern profile. Set Display refresh us in Stage code to the actual display interval (16667 is only a 60 Hz starting value). The decoder uses the extension minimum calibration duration. This sample explicitly enables only opticalTimeSyncV1 while constructing the embedded extension and restores host globals; package defaults remain OFF. Camera Source is embedded with revision/license/checksum. Tests cover idle, cancel, and stop only: flashing display, camera decoding/calibration, observation rate and time correspondence are unverified. No audio is used. Display consent is required every time; do not type SHOW for people who have not agreed. S/Stop hides the pattern and stops the decoder; Escape hides display.
 
+How to run it: on the display side, click Display, and type SHOW only if everyone who will see the screen has agreed to the flashing; any other input cancels. On the capture side, open the same SB3 on a separate device, explicitly click Decode, and point the camera at the display side's screen. The sample shows the observation count and the decoder state, S stops the display and the capture, and Escape also hides the display.
+
+Unverified: the actual screen flashing, camera observation and time correspondence accuracy, and the calibration and observation rate of the camera decoder on real hardware. Automated verification covers only the initial state and cancelling the display consent. The sample alone applies opticalTimeSyncV1=true and placementSolveV1=false when the extension is constructed and then restores the global, so the package's default of OFF is unchanged.
+
 [Editable source and regeneration](samples/README.md)
 
 ## What it does
@@ -63,42 +67,42 @@ The `@kubohiroya/turbowarp-time-space-sync/runtime` sub-entry carries only the d
 
 ## Planned implementation
 
-See [the Japanese implementation proposal](README.ja.md) for responsibilities, dependencies, acceptance criteria and rollback. The proposal is also copied below so this entrypoint records the intended work.
+Responsibilities, dependencies, acceptance criteria and rollback are described below, and the same proposal is in [README.ja.md](README.ja.md).
 
-### 目的
+### Purpose
 
-時刻対応とカメラ配置の校正を提供するTurboWarp拡張として開発する。
+Develop a TurboWarp extension that provides time correspondence and camera placement calibration.
 
-### 実装予定
+### Planned work
 
-- 光学時刻パターンの生成・読取りと、共通時刻への変換（差・ドリフト・不確かさ）。
-- スクリーン等の既知の実寸基準からカメラ配置を推定し、固定rigの相対姿勢を管理する。
-- 同一PCの複数カメラと、WebRTCで接続された複数PCの観測を同じAPIで扱う。
+- Generate and read an optical time pattern, and convert to a common time (offset, drift and uncertainty).
+- Estimate camera placement from a known real-world reference such as a screen, and manage the relative poses of a fixed rig.
+- Handle observations from several cameras on one PC and from several PCs connected over WebRTC through the same API.
 
-### パッケージ間の関係
+### Relationships between packages
 
-- camera-source: 校正済み画像・撮影時刻。内部校正は本パッケージに重複実装しない。
-- time-space-sync-app: QR搬送ペアリング、WebRTC接続、表示・実寸入力・観測収集の操作。既存realtime-motion-capture-appから共通処理を抽出する。
-- AR / visual-tracking / photogrammetry / realtime-motion-capture: 同期・配置校正の利用側。
+- camera-source: calibrated images and capture times. Intrinsic calibration is not implemented a second time in this package.
+- time-space-sync-app: QR-carried pairing, the WebRTC connection, and the operations for display, entering real-world dimensions and collecting observations. The shared code is extracted from the existing realtime-motion-capture-app.
+- AR / visual-tracking / photogrammetry / realtime-motion-capture: the consumers of the synchronization and placement calibration.
 
-### 設計上の条件
+### Design constraints
 
-時計差と表示・撮影遅延を区別する。時刻補正は同時露光を保証しない。投影歪み、測定寸法の精度、変換方向・軸・単位を記録する。
+Distinguish the clock offset from the display and capture delays. A time correction does not guarantee simultaneous exposure. Record projection distortion, the accuracy of the measured dimensions, and the direction, axes and units of each transform.
 
-### 段階導入・受け入れ基準
+### Staged rollout and acceptance criteria
 
-1. 既存実装の所在・APIと校正形式を確認し、関連GitHub Issueでスコープを確定する。
-2. 互換性を保った最小経路を実装する。新経路のフィーチャーフラグは既定OFFとし、導入時に設定場所を定義する。
-3. 静止基準を撮影した2台の配置を独立した寸法測定で検証し、共通時刻の残差・再投影誤差を報告できる。
-4. 単体検証に加えて実カメラによる統合検証を記録する。
+1. Confirm where the existing implementation lives, its API and the calibration format, and settle the scope in the related GitHub Issue.
+2. Implement a minimal path that stays compatible. The feature flag for the new path defaults to OFF, and the place where it is set is defined when it is introduced.
+3. Verify the placement of two cameras that photographed a stationary reference with an independent dimension measurement, and be able to report the residual against the common time and the reprojection error.
+4. Record integration verification with a real camera in addition to unit verification.
 
-### ロールバック
+### Rollback
 
-抽出元の旧経路を移行中は保持し、フラグOFFで切り戻す。保存済み校正形式の互換読取りを保持する。
+Keep the old path that the code was extracted from during the migration, and switch back by turning the flag OFF. Keep compatible reading of the saved calibration format.
 
-### タスク管理
+### Task management
 
-この文書はローカルの提案草案。実装着手前に本リポジトリのGitHub Issuesへ依存・DoD・チェックリスト・start/done/blockedログを記録する。Issueの作成・投稿は今回の初期配置には含まない。
+This document is a local draft proposal. Before implementation starts, record dependencies, the definition of done, a checklist and start/done/blocked logs in this repository's GitHub Issues. Creating or posting Issues is not part of this initial placement.
 
 ## Using the results from another extension
 
@@ -126,16 +130,16 @@ The adapter belongs in the consuming repository. This package names no consumer,
 
 ```mermaid
 flowchart TD
-    Camera["camera-source: 画像・内部校正"] --> Sync["time-space-sync: 時刻・配置"]
-    Camera --> Tracking["visual-tracking: 姿勢・疎な地図"]
+    Camera["camera-source: images, intrinsic calibration"] --> Sync["time-space-sync: time, placement"]
+    Camera --> Tracking["visual-tracking: pose, sparse map"]
     Sync --> Tracking
-    Tracking --> AR["AR: セッション・アンカー"]
-    Tracking --> Reconstruction["photogrammetry: 深度・形状"]
+    Tracking --> AR["AR: session, anchors"]
+    Tracking --> Reconstruction["photogrammetry: depth, shape"]
     Camera --> Reconstruction
     Sync --> Reconstruction
-    Camera --> Motion["realtime-motion-capture: 身体姿勢"]
+    Camera --> Motion["realtime-motion-capture: body pose"]
     Sync --> Motion
-    AR --> Rendering["aframe: 描画"]
+    AR --> Rendering["aframe: rendering"]
     Reconstruction --> Rendering
     Motion --> Rendering
 ```
