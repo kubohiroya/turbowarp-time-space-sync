@@ -20,6 +20,24 @@ globalThis.__TWTSS_FEATURE_FLAGS__ = {opticalTimeSyncV1: true, placementSolveV1:
 
 全画面パターンは広い面積を毎リフレッシュ反転させます。表示には操作者の明示的な同意が必要で、既定のパネルは画面短辺の35%、Escapeでいつでも撤去できます。判定基準は視距離に依存し、それをこの処理の中の何も知らないため、これらは緩和であって適合の主張ではありません。
 
+### 1つの投影パターンで時刻と配置を扱う
+
+`use time pattern profile twtss.pattern.v2`を使うと、パネルの4隅のセルがどの符号でも点灯します。各カメラ側のコンピューターは通常どおりデコーダーを動かしたあと、`measure pattern corners for [SECONDS] seconds`を実行します。縮小したデコーダーのフレームで見つけた隅は、探す場所を示すだけです。外側の各隅は、フル解像度フレーム上の小さなウィンドウで、隅のセルの外側2辺の交点として測り直します。各辺は長さ方向の中間レベルで位置を求め、直線にフィットします。フレームは中央値で合成し、広がりが0.5ピクセルを超えると受け付けません。結果は`twtss/placement-observation`で、点`tl`・`tr`・`br`・`bl`は、パターンを描いた向きで名付けます。この名付けが成り立つのは、カメラのロールが45度未満で、パターンが鏡像に見えない場合だけです。回転したビューは復号できず、鏡像は読み取りが実時間に従って進まないため受け付けません。
+
+操作者は、同じ4隅（点灯した隅のセルの外側の隅）を壁の上で1回実測し、`pattern reference JSON`で`twtss/placement-reference`にします。各カメラの観測と`camera model JSON`を、rigをsolveするコンピューターへ送ります。Camera Sourceの`camera intrinsics JSON`は歪みを持たないため、`set camera model`は受け付けません。
+
+### 測定が示すこと・示さないこと
+
+光学読み取りが拘束するのは、2つの時計の差、カメラの撮影からタイムスタンプまでの遅延、表示の描画から発光までの遅延という3つの未知数の和です。3つは分離できません。そのため結果は、折り込まれた成分を列挙した`displayToTimestampDelayUs`として報告し、時計差とは呼びません。時刻補正は、2台のカメラが同じ瞬間に露光されたことを意味しません。
+
+パターンの符号は1回の表示リフレッシュのあいだ画面に残るため、実効分解能はリフレッシュ間隔です。1ミリ秒のステップは表示値の量子化幅にすぎません。読み取りが復号できるのは、カメラの露光全体が1つの表示符号に収まるときだけで、復号率はおよそ`1 - exposure / refresh`になります。復号率が低いのは、パネルが暗いからではなく露光が長すぎることが多く、デコーダーはどちらかを示します。
+
+カメラのフレーム間隔がパターンステップの4の倍数になると、下位2セルの状態が変わらず、校正はそれらのコントラストを学習できず失敗します。フレーム間隔がそうした倍数にならない校正ウィンドウを選んでください。
+
+### 光過敏性
+
+パターンは広い面積を覆い、リフレッシュごとに多くのセルを反転させます。表示には操作者の明示的な同意が必要で、既定のパネルは画面短辺の35%を占め、Escapeでいつでも消せます。基準にしたガイダンスは視聴者と画面の距離に依存し、ここではそれを知り得ないため、これらは緩和策であり、適合の主張ではありません。
+
 ## 他の拡張から使う runtime capability
 
 他のunsandboxed拡張は、blockを使わずにパターン表示とデコーダーを操作できます。この拡張は、構築時に`Scratch.vm.runtime.kubohiroyaTimeSpaceSyncCapability`（version `1`）を公開します。`requireVersion(1)`はcapabilityを返し、他の数値は例外を投げるので、利用側はどの契約に対して書かれたかを明示できます。
@@ -35,11 +53,13 @@ globalThis.__TWTSS_FEATURE_FLAGS__ = {opticalTimeSyncV1: true, placementSolveV1:
 
 `@kubohiroya/turbowarp-time-space-sync/runtime`サブエントリには、利用側に必要な宣言と定数だけがあります。`readTimeSpaceSyncCapability(runtime)`（拡張が読み込まれていなければ`undefined`を返す）、`runtimeCapabilityKey`、`runtimeCapabilityVersion`、`timeSpaceSyncExtensionId`、`TimeSpaceSyncCapabilityV1`、観測・時刻対応・配置の型、エラーコード表です。形を自前で写さずこれを使ってください。拡張本体は読み込まれません。
 
+## 実装予定
+
 ### 目的
 
 時刻対応とカメラ配置の校正を提供するTurboWarp拡張として開発する。
 
-### 実装予定
+### 実装内容
 
 - 光学時刻パターンの生成・読取りと、共通時刻への変換（差・ドリフト・不確かさ）。
 - スクリーン等の既知の実寸基準からカメラ配置を推定し、固定rigの相対姿勢を管理する。
@@ -70,13 +90,59 @@ globalThis.__TWTSS_FEATURE_FLAGS__ = {opticalTimeSyncV1: true, placementSolveV1:
 
 この文書はローカルの提案草案。実装着手前に本リポジトリのGitHub Issuesへ依存・DoD・チェックリスト・start/done/blockedログを記録する。Issueの作成・投稿は今回の初期配置には含まない。
 
+## 他の拡張から結果を使う
+
+結果は、スキーマとバージョンを持つ素のJSONドキュメントです。JSON Schemaは`schemas/`にあり、`fixtures/`には、手で書かずに推定器とsolverを実行して作った実例が1つずつあります。
+
+| 契約 | サンプル |
+|---|---|
+| `twtss/optical-time-observation` | `fixtures/optical-time-observation-v1.json` |
+| `twtss/time-correspondence` | `fixtures/time-correspondence-v1.json` |
+| `twtss/placement-reference` | `fixtures/placement-reference-v1.json` |
+| `twtss/placement-observation` | `fixtures/placement-observation-v1.json` |
+| `twtss/placement-result` | `fixtures/placement-result-v1.json` |
+
+利用側の読み取り処理は、自分の読み取り処理に合わせて書いた文書ではなく、これらのサンプルで確かめてください。見落としやすい点が3つあります。
+
+**遅延は区間です。** `displayToTimestampDelayUs`は`delayLoUs`〜`delayHiUs`の中央であり、ノイズを伴う測定値ではありません。区間を持ち回してください。中央値だけを残す利用側は、どれだけ信頼してよいかを示す部分を捨てています。
+
+**`ippeErrorRatio`は、2つ目の解がなかったときは存在しません。** 存在しないことは、非常に大きな比という意味ではありません。対象に十分な遠近が見えていて姿勢が決まるため、その問いが生じなかったことを表します。存在して1に近い場合が、拒否すべきケースです。
+
+**姿勢の向きは検証できません。** `cameraFromReference`は基準点をカメラへ写します。その逆も正規直交で右手系のアフィンなので、向きが逆に届いてもそれを検出する検査は書けません。向きを固定するのはサンプルです。`pairs`の`toFromFrom`は`cameraB_from_reference * reference_from_cameraA`です。
+
+アダプターは利用側のリポジトリに置きます。このパッケージは利用側を名指ししないので、依存先が逆にこのパッケージへ依存することにはなりません。
+
+## アーキテクチャ案
+
+```mermaid
+flowchart TD
+    Camera["camera-source: 画像・内部校正"] --> Sync["time-space-sync: 時刻・配置"]
+    Camera --> Tracking["visual-tracking: 姿勢・疎な地図"]
+    Sync --> Tracking
+    Tracking --> AR["AR: セッション・アンカー"]
+    Tracking --> Reconstruction["photogrammetry: 深度・形状"]
+    Camera --> Reconstruction
+    Sync --> Reconstruction
+    Camera --> Motion["realtime-motion-capture: 身体姿勢"]
+    Sync --> Motion
+    AR --> Rendering["aframe: 描画"]
+    Reconstruction --> Rendering
+    Motion --> Rendering
+```
+
+矢印は provider → consumer を表します。これは提案であり、雛形ではこれらの連携は実装していません。
+
+## 要件と安全性
+
+Node.js 24 以上と pnpm 11.28.8 が必要です。この拡張は、`turbowarp-camera-source`経由でカメラをリースし、全画面のオーバーレイを描画するため、unsandboxedで動作します。依存先はCamera Sourceだけで、それもカメラのリースを記述する宣言（少数の定数と絞り込み関数1つ）のためだけです。コピーせずインポートするので、向こう側の変更はブラウザーで表面化せず、このビルドを止めます。隅の測定は、Camera Sourceが公開していれば、実行時にその校正capabilityも読み、カメラの画素を測ったレンズを得ます。OpenCVは同梱しません。
+
 ## 最小デモ
 
 [TurboWarp Editorで開く](https://turbowarp.org/editor?project_url=https%3A%2F%2Fkubohiroya.github.io%2Fturbowarp-time-space-sync%2Fsamples%2Foptical-pattern-observation.sb3) · [SB3](https://kubohiroya.github.io/turbowarp-time-space-sync/samples/optical-pattern-observation.sb3)
 
 表示側でDisplayをクリックし、画面を見る全員が点滅に同意した場合だけSHOWを入力するとパターンを表示します。それ以外の入力はキャンセルです。撮影側は別端末で同じSB3を開きDecodeを明示クリックし、表示側の画面をカメラで撮影します。観測数とdecoderの状態を表示し、Sで表示と撮影を停止、Escapeでも表示を隠せます。
 
-要件: 表示側と撮影側の2端末・カメラ・実際の画面リフレッシュ周期 / Camera Source関連拡張をID/SHA/license付き同梱 / 点滅開始前に利用者自身がSHOWを入力。既定OFFフラグは本体変更なし。
+要件: 表示側と撮影側の2端末・カメラ・実際の画面リフレッシュ周期 / Camera Source関連拡張をID/SHA/license付き同梱 / 点滅開始前に利用者自身がSHOWを入力。既定OFFフラグは本体変更なし。音声は使いません。表示への同意は毎回必要で、同意していない人がいる場合はSHOWを入力しないでください。
 
 未検証: 実画面点滅とカメラ観測・時刻対応精度 / 実機camera decoder校正と観測率。自動検証は初期状態と表示同意のcancelのみ。 表示周期16667usは60Hzの開始値でありStageコードで実際の表示周期へ合わせます。minimum calibration secondsを使用します。サンプルだけopticalTimeSyncV1=true/placementSolveV1=falseをconstructor時に適用してglobalを復元し、本体の既定OFFを維持します。
 
@@ -84,7 +150,25 @@ globalThis.__TWTSS_FEATURE_FLAGS__ = {opticalTimeSyncV1: true, placementSolveV1:
 
 ## 開発
 
-`pnpm install --frozen-lockfile` 後、`pnpm run build` と型・lint・テストを実行します。生成物は `dist/time-space-sync.js` とAPI manifestです。
+```bash
+npm install --global corepack@latest
+corepack enable
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm run typecheck
+pnpm run lint
+pnpm run test
+pnpm run repo:check
+```
+
+パッケージ: `@kubohiroya/turbowarp-time-space-sync@0.8.2`。
+バンドルは `dist/time-space-sync.js`、契約は `dist/extension-manifest.json` です。
+
+`pnpm run check` は、生成物が Git と一致するかも検査します。
+
+## ブロック一覧
+
+ブロック一覧は `src/block-definitions.json` から生成され、[README.md](README.md#block-reference) に載っています。
 
 ## ライセンス
 
