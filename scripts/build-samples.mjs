@@ -179,7 +179,9 @@ export async function buildSamples({check = false} = {}) {
         const source = await readFile(new URL(dep.bundle, root));
         assert.equal(createHash('sha256').update(source).digest('hex'), dep.sha256, 'Dependency checksum');
         assert.ok(source.toString().includes(`// ID: ${dep.id}\n`), 'Dependency bundle ID');
-        project.extensionURLs[dep.id] = `data:application/javascript;base64,${Buffer.from(withSecurityMetadata(source.toString(), dep)).toString('base64')}`;
+        // Validate its own metadata, then embed the official build verbatim so its digest matches the catalog.
+        withSecurityMetadata(source.toString(), dep);
+        project.extensionURLs[dep.id] = `data:application/javascript;base64,${source.toString('base64')}`;
       } else {
         assert.equal(new URL(dep.url).origin, 'https://extensions.turbowarp.org');
         project.extensionURLs[dep.id] = dep.url;
