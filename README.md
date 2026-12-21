@@ -163,7 +163,7 @@ pnpm run test
 pnpm run repo:check
 ```
 
-Package identity: `@kubohiroya/turbowarp-time-space-sync@0.8.5`.
+Package identity: `@kubohiroya/turbowarp-time-space-sync@0.8.6`.
 Bundle: `dist/time-space-sync.js`. Contract: `dist/extension-manifest.json`.
 
 `pnpm run check` additionally checks generated files against Git.
