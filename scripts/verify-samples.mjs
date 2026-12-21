@@ -1,6 +1,7 @@
 import {Buffer} from 'node:buffer';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {cp, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -148,6 +149,9 @@ test('every embedded extension in the committed SB3s has visible security metada
       const declaration = [manifest.extension, ...(manifest.extension.dependencies ?? [])].find(entry => entry.id === id);
       assert.equal(typeof declaration.unsandboxed, 'boolean');
       assert.ok(header.includes(`// Unsandboxed: ${declaration.unsandboxed ? 'required' : 'not-needed'}\n`), `${id}: visible sandbox requirement`);
+      if (declaration !== manifest.extension) {
+        assert.equal(createHash('sha256').update(Buffer.from(url.split(',')[1], 'base64')).digest('hex'), declaration.sha256, `${id}: embedded verbatim as the pinned official build`);
+      }
     }
   }
 });
