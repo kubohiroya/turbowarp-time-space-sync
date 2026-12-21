@@ -65,7 +65,7 @@
   "scripts": {
     "dev": "vite build --watch",
     "typecheck": "tsc --noEmit",
-    "build": "vite build && tsc -p tsconfig.lib.json && npm run build:editor",
+    "build": "vite build && node scripts/build-samples.mjs --variant && tsc -p tsconfig.lib.json && npm run build:editor",
     "prepack": "pnpm run build",
     "lint": "eslint src tests scripts vite.config.ts",
     "test": "vitest run",
@@ -122,6 +122,17 @@
           ]
         }
       ]
-    }
+    },
+    "catalog": [
+      {
+        "artifact": "dist/time-space-sync.js",
+        "variants": [
+          "dist/time-space-sync.startup-flags.js"
+        ],
+        "dependencies": [
+          "kubohiroyacamerasource"
+        ]
+      }
+    ]
   }
 }
