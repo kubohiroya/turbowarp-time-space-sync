@@ -1,6 +1,6 @@
 # 最小デモ: optical-pattern-observation
 
-[Editor](https://turbowarp.org/editor?project_url=https%3A%2F%2Fkubohiroya.github.io%2Fturbowarp-time-space-sync%2Fsamples%2Foptical-pattern-observation.sb3) · [SB3](https://kubohiroya.github.io/turbowarp-time-space-sync/samples/optical-pattern-observation.sb3)
+[TurboWarp Plus Editor](https://kubohiroya.github.io/turbowarp-plus-editor/editor.html?lang=ja&project_url=https%3A%2F%2Fkubohiroya.github.io%2Fturbowarp-time-space-sync%2Fsamples%2Foptical-pattern-observation.sb3) · [SB3](https://kubohiroya.github.io/turbowarp-time-space-sync/samples/optical-pattern-observation.sb3)
 
 表示側でDisplayをクリックし、画面を見る全員が点滅に同意した場合だけSHOWを入力するとパターンを表示します。それ以外の入力はキャンセルです。撮影側は別端末で同じSB3を開きDecodeを明示クリックし、表示側の画面をカメラで撮影します。観測数とdecoderの状態を表示し、Sで表示と撮影を停止、Escapeでも表示を隠せます。
 
@@ -19,6 +19,6 @@ node --test scripts/verify-samples.mjs
 node scripts/prepare-pages.mjs
 ```
 
-unsandboxed用JSはSB3へ同梱し、Editorの通常の許可画面を使います。依存がある場合は全ID/URLを記録し、同梱JSはlicense/revision/SHA256を保持します。自動確認は音声・実機・点滅を開始せず初期状態/安全なcancel分岐だけを検証します。未検証を成功と表現しません。
+unsandboxed用JSはSB3へ同梱し、配布JSをそのまま使うため、TurboWarp Plus Editorでは確認画面なしに開きます。依存がある場合は全ID/URLを記録し、同梱JSはlicense/revision/SHA256を保持します。自動確認は音声・実機・点滅を開始せず初期状態/安全なcancel分岐だけを検証します。未検証を成功と表現しません。
 
 切戻し: サンプル・README・Pages追加をrevert。本体と既定フラグは変更しません。

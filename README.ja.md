@@ -142,7 +142,7 @@ Node.js 24 以上と pnpm 11.28.8 が必要です。この拡張は、`turbowarp
 
 ## 最小デモ
 
-[TurboWarp Editorで開く](https://turbowarp.org/editor?project_url=https%3A%2F%2Fkubohiroya.github.io%2Fturbowarp-time-space-sync%2Fsamples%2Foptical-pattern-observation.sb3) · [SB3](https://kubohiroya.github.io/turbowarp-time-space-sync/samples/optical-pattern-observation.sb3)
+[TurboWarp Plus Editorで開く](https://kubohiroya.github.io/turbowarp-plus-editor/editor.html?lang=ja&project_url=https%3A%2F%2Fkubohiroya.github.io%2Fturbowarp-time-space-sync%2Fsamples%2Foptical-pattern-observation.sb3) · [SB3](https://kubohiroya.github.io/turbowarp-time-space-sync/samples/optical-pattern-observation.sb3)
 
 表示側でDisplayをクリックし、画面を見る全員が点滅に同意した場合だけSHOWを入力するとパターンを表示します。それ以外の入力はキャンセルです。撮影側は別端末で同じSB3を開きDecodeを明示クリックし、表示側の画面をカメラで撮影します。観測数とdecoderの状態を表示し、Sで表示と撮影を停止、Escapeでも表示を隠せます。
 
