@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-time-space-sync",
-  "version": "0.8.6",
+  "version": "0.8.7",
   "description": "時刻対応とカメラ配置の校正 for TurboWarp.",
   "author": {
     "name": "Hiroya Kubo",
@@ -88,8 +88,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
-    "@kubohiroya/turbowarp-extension-manifest": "^0.10.2",
-    "@kubohiroya/vite-plugin-turbowarp-extension": "^1.0.2",
+    "@kubohiroya/turbowarp-extension-manifest": "^0.11.0",
+    "@kubohiroya/vite-plugin-turbowarp-extension": "^1.1.0",
     "@types/node": "^24.13.3",
     "eslint": "^9.39.5",
     "typescript": "^5.9.3",
