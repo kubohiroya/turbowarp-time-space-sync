@@ -3,6 +3,9 @@
 // Description: Optical time correspondence and camera placement calibration.
 // By: Hiroya Kubo
 // License: MPL-2.0
+// Version: 0.8.7
+// Package: @kubohiroya/turbowarp-time-space-sync
+// Repository: https://github.com/kubohiroya/turbowarp-time-space-sync
 
 (function (Scratch) {
   'use strict';
