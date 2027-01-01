@@ -65,11 +65,11 @@
   "scripts": {
     "dev": "vite build --watch",
     "typecheck": "tsc --noEmit",
-    "build": "vite build && node scripts/build-samples.mjs --variant && tsc -p tsconfig.lib.json && npm run build:editor",
+    "build": "vite build && turbowarp-extension-tools samples variant && tsc -p tsconfig.lib.json && npm run build:editor",
     "prepack": "pnpm run build",
     "lint": "eslint src tests scripts vite.config.ts",
     "test": "vitest run",
-    "docs": "node scripts/generate-readme.ts && node scripts/generate-fixed-input-docs.mjs",
+    "docs": "turbowarp-extension-tools readme build && node scripts/generate-fixed-input-docs.mjs",
     "schemas": "node scripts/generate-schemas.ts",
     "schemas:check": "node scripts/generate-schemas.ts --check",
     "fixtures": "node scripts/generate-fixtures.ts",
@@ -82,13 +82,14 @@
     "check:dist": "pnpm run build && node scripts/check-dist.ts",
     "build:editor": "tsc -p tsconfig.editor.json",
     "prepare": "npm run build",
-    "samples:build": "node scripts/build-samples.mjs",
-    "samples:check": "node scripts/build-samples.mjs --check && node --test scripts/verify-samples.mjs",
-    "pages:build": "node scripts/prepare-pages.mjs"
+    "samples:build": "turbowarp-extension-tools samples build",
+    "samples:check": "turbowarp-extension-tools samples check && node --test scripts/verify-samples.mjs",
+    "pages:build": "turbowarp-extension-tools pages"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@kubohiroya/turbowarp-extension-manifest": "^0.11.0",
+    "@kubohiroya/turbowarp-extension-tools": "^0.1.2",
     "@kubohiroya/vite-plugin-turbowarp-extension": "^1.1.0",
     "@types/node": "^24.13.3",
     "eslint": "^9.39.5",
