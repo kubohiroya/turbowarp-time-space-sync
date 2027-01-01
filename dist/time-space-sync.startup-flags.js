@@ -3,7 +3,7 @@
 // Description: Optical time correspondence and camera placement calibration.
 // By: Hiroya Kubo
 // License: MPL-2.0
-// Version: 0.8.10
+// Version: 0.8.11
 // Package: @kubohiroya/turbowarp-time-space-sync
 // Repository: https://github.com/kubohiroya/turbowarp-time-space-sync
 // Unsandboxed: required
@@ -17,7 +17,7 @@ try {
 // Description: Optical time correspondence and camera placement calibration.
 // By: Hiroya Kubo
 // License: MPL-2.0
-// Version: 0.8.10
+// Version: 0.8.11
 // Package: @kubohiroya/turbowarp-time-space-sync
 // Repository: https://github.com/kubohiroya/turbowarp-time-space-sync
 
@@ -9522,6 +9522,78 @@ function parseFixedNumberInput(input) {
 		value
 	}) : invalidNumber;
 }
+/** Reads a saved number. Spellings such as `001` are projections only; blank and nonfinite text throws. */
+function readFixedNumber(value) {
+	if (typeof value !== "string" && typeof value !== "number" || typeof value === "string" && value.trim() === "") throw new TypeError("Invalid numeric projection.");
+	const number = Number(value);
+	if (!Number.isFinite(number)) throw new TypeError("Invalid numeric projection.");
+	return number;
+}
+/** The text of a literal input. Throws for a reporter, which an editor never evaluates. */
+function fixedTextAt(snapshot, argument) {
+	const slot = snapshot.arguments[argument];
+	if (!slot || slot.kind !== "literal") throw new TypeError("A related literal is required.");
+	return String(slot.value);
+}
+/** The number of a literal input. Throws for a reporter and for text that is no number. */
+function fixedNumberAt(snapshot, argument) {
+	return readFixedNumber(fixedTextAt(snapshot, argument));
+}
+var validateCandidate = ({ argument, validate }, accepts) => (candidate, _context, snapshot) => {
+	try {
+		if (accepts(candidate) && (!validate || validate(candidate, snapshot))) return [];
+	} catch (_a) {}
+	return [{
+		path: argument,
+		message: "Check this value before saving."
+	}];
+};
+var labelled = ({ label }) => label === void 0 ? {} : { label };
+/** A number input: old spellings are shown, and only a strict new number is written. */
+function fixedNumberBinding(options) {
+	return {
+		argument: options.argument,
+		schemaBundle: options.schemaBundle,
+		control: {
+			kind: "number",
+			...labelled(options)
+		},
+		read: readFixedNumber,
+		encode(value) {
+			const parsed = parseFixedNumberInput(value);
+			if (parsed.kind !== "valid") throw new TypeError("Invalid new number.");
+			return parsed.token;
+		},
+		validateCandidate: validateCandidate(options, (candidate) => {
+			readFixedNumber(candidate);
+			return true;
+		})
+	};
+}
+/** A closed list of values. An unknown saved value is shown as it is until a choice replaces it. */
+function fixedChoiceBinding(options) {
+	const { choices, normalize = (value) => value } = options;
+	const known = (value) => choices.some((choice) => choice.value === value);
+	return {
+		argument: options.argument,
+		schemaBundle: options.schemaBundle,
+		control: {
+			kind: "enum",
+			...labelled(options),
+			choices
+		},
+		read(value) {
+			if (typeof value !== "string") throw new TypeError("Invalid string projection.");
+			const choice = normalize(value);
+			return known(choice) ? choice : value;
+		},
+		encode(value) {
+			if (typeof value !== "string" || !known(value)) throw new TypeError("Invalid new enum value.");
+			return value;
+		},
+		validateCandidate: validateCandidate(options, known)
+	};
+}
 var methods = {
 	fixedInputs: "registerFixedInputEditor",
 	schemaBundles: "registerSchemaBundle",
@@ -9616,6 +9688,106 @@ function registerBlockEditors(scratch, runtime, definitions) {
 		dispose: registration.dispose
 	};
 }
+var revision = "fixed-inputs-v1";
+var schemaPath = "schemas/block-editor-fixed-inputs.schema.json";
+var isNumeric = (schema) => schema.type === "number" || schema.type === "integer";
+function inBounds(schema, candidate) {
+	const number = readFixedNumber(candidate);
+	return (schema.type !== "integer" || Number.isInteger(number)) && (schema.minimum === void 0 || number >= schema.minimum) && (schema.maximum === void 0 || number <= schema.maximum) && (schema.exclusiveMinimum === void 0 || number > schema.exclusiveMinimum) && (!schema.enum || schema.enum.includes(number));
+}
+function schemaBundle(owner, opcode, argument, schema) {
+	const { repository } = owner;
+	const source = {
+		repository,
+		path: schemaPath,
+		symbol: `/$defs/${opcode}/properties/${argument}`
+	};
+	return {
+		identity: {
+			ownerId: repository,
+			contractId: `${opcode}.${argument}`,
+			revision,
+			variantId: "fixed"
+		},
+		dialect: "draft-07",
+		root: {
+			retrievalUri: `${owner.schemas.$id}?binding=${opcode}.${argument}`,
+			document: schema,
+			artifact: {
+				role: "canonical-schema",
+				source
+			}
+		},
+		resources: [],
+		provenance: {
+			canonicalSources: [
+				source,
+				{
+					repository,
+					path: "src/block-definitions.json"
+				},
+				{
+					repository,
+					path: "src/extension.ts",
+					symbol: opcode
+				}
+			],
+			generatedFiles: [],
+			referenceSchemas: [],
+			generationSources: []
+		}
+	};
+}
+function binding(owner, opcode, argument, schema) {
+	const { projectChoice = (_opcode, _argument, value) => value, validate = () => true } = owner;
+	const numeric = isNumeric(schema);
+	const options = {
+		argument,
+		schemaBundle: schemaBundle(owner, opcode, argument, schema),
+		validate: (candidate, snapshot) => (!numeric || inBounds(schema, candidate)) && validate(opcode, argument, candidate, snapshot)
+	};
+	return numeric ? fixedNumberBinding(options) : fixedChoiceBinding({
+		...options,
+		choices: schema.enum.map((value) => ({
+			value: String(value),
+			label: String(value)
+		})),
+		normalize: (value) => projectChoice(opcode, argument, value)
+	});
+}
+/**
+* Registers `definitions` again for each project, until disposed. An extension that does this itself
+* must stop, or its editors are registered twice. Returns `undefined` without GUI support.
+*/
+function registerFixedInputDefinitions(scratch, runtime, definitions) {
+	const registration = startRegistration(scratch, runtime, { fixedInputs: () => definitions });
+	return registration && registration.dispose;
+}
+/** Builds and registers the fixed-input editors of an extension from its ID, its schemas and its own rules. */
+function createFixedInputOwnerEditors(owner) {
+	const { extensionId, repository } = owner;
+	const options = () => Object.entries(owner.schemas.$defs).map(([opcode, { properties }]) => ({
+		apiVersion: 1,
+		extensionId,
+		editorId: `${extensionId}.fixed.${opcode}`,
+		opcodes: [`${extensionId}_${opcode}`],
+		contractId: `${repository}.${opcode}.fixed`,
+		contractRevision: revision,
+		validationContext: () => ({
+			consumerId: repository,
+			nowMs: 0,
+			settings: null
+		}),
+		bindings: Object.entries(properties).map(([argument, schema]) => binding(owner, opcode, argument, schema))
+	}));
+	return {
+		options,
+		register(scratch, runtime, visibleBlocks) {
+			const visible = new Set(visibleBlocks.map((block) => `${extensionId}_${(block || {}).opcode}`));
+			return registerFixedInputDefinitions(scratch, runtime, options().filter(({ opcodes }) => opcodes.some((opcode) => visible.has(opcode))));
+		}
+	};
+}
 var block_editor_fixed_inputs_schema_default = {
 	$schema: "https://json-schema.org/draft/2020-12/schema",
 	$id: "https://kubohiroya.github.io/turbowarp-time-space-sync/schemas/block-editor-fixed-inputs.schema.json",
@@ -9668,138 +9840,12 @@ var block_editor_fixed_inputs_schema_default = {
 		}
 	}
 };
-/** Canonical fixed field fragments; URI is identity only, never fetched. */
-function fixedInputBundle(opcode, argument) {
-	const source = {
-		repository: "turbowarp-time-space-sync",
-		path: "schemas/block-editor-fixed-inputs.schema.json",
-		symbol: `#/$defs/${opcode}/properties/${argument}`
-	};
-	const definitions = block_editor_fixed_inputs_schema_default.$defs;
-	return {
-		identity: {
-			ownerId: "turbowarp-time-space-sync",
-			contractId: "fixed-inputs",
-			revision: "1",
-			variantId: opcode + "." + argument
-		},
-		dialect: "2020-12",
-		root: {
-			retrievalUri: block_editor_fixed_inputs_schema_default.$id,
-			document: definitions[opcode].properties[argument],
-			artifact: {
-				role: "canonical-schema",
-				source
-			}
-		},
-		resources: [],
-		provenance: {
-			canonicalSources: [source, ...[
-				{
-					"repository": "turbowarp-time-space-sync",
-					"path": "src/contracts/placement.ts",
-					"symbol": "placementReferenceDefinition / referenceDefinitionIssues"
-				},
-				{
-					"repository": "turbowarp-time-space-sync",
-					"path": "src/placement/pattern-reference.ts",
-					"symbol": "buildPatternReference"
-				},
-				{
-					"repository": "turbowarp-time-space-sync",
-					"path": "src/optical-time/controller.ts",
-					"symbol": "start displayRefreshUs predicate"
-				}
-			]],
-			generatedFiles: [{
-				repository: "turbowarp-time-space-sync",
-				path: "docs/schemas/block-editor-fixed-inputs.schema.json"
-			}],
-			generationSources: [{
-				repository: "turbowarp-time-space-sync",
-				path: "scripts/generate-fixed-input-docs.mjs"
-			}],
-			referenceSchemas: []
-		}
-	};
-}
-var invalid = () => [{ message: "Invalid fixed input." }];
-function number(value) {
-	if (typeof value !== "number" && typeof value !== "string" || typeof value === "string" && value.trim() === "") throw new TypeError("Unrepresentable numeric literal.");
-	const result = Number(value);
-	if (!Number.isFinite(result)) throw new TypeError("Nonfinite numeric literal.");
-	return result;
-}
-function snapshotNumber(snapshot, argument) {
-	const slot = snapshot.arguments[argument];
-	if (slot?.kind !== "literal") throw new TypeError("A related literal is required.");
-	return number(slot.value);
-}
-function snapshotText(snapshot, argument) {
-	const slot = snapshot.arguments[argument];
-	if (slot?.kind !== "literal" || typeof slot.value !== "string") throw new TypeError("A related literal is required.");
-	return slot.value.trim();
-}
-function numericBinding(opcode, argument) {
-	return {
-		argument,
-		schemaBundle: fixedInputBundle(opcode, argument),
-		control: {
-			label: argument,
-			kind: "number"
-		},
-		read: number,
-		encode(value) {
-			const parsed = parseFixedNumberInput(value);
-			if (parsed.kind !== "valid") throw new TypeError("Invalid numeric token.");
-			return parsed.token;
-		},
-		validateCandidate(candidate, _context, finalSnapshot) {
-			try {
-				number(candidate);
-				return ownerCheck(opcode, argument, candidate, finalSnapshot) ? [] : invalid();
-			} catch {
-				return invalid();
-			}
-		}
-	};
-}
-function enumBinding(opcode, argument, choices, normalization) {
-	const project = (value) => {
-		if (typeof value !== "string") return value;
-		const normalized = normalization === "none" ? value : normalization === "trim" ? value.trim() : value.trim().toLowerCase();
-		return choices.includes(normalized) ? normalized : value;
-	};
-	return {
-		argument,
-		schemaBundle: fixedInputBundle(opcode, argument),
-		control: {
-			label: argument,
-			kind: "enum",
-			choices: choices.map((value) => ({ value }))
-		},
-		read: project,
-		encode(value) {
-			if (typeof value !== "string" || !choices.includes(value)) throw new TypeError("Choose a known value.");
-			return value;
-		},
-		validateCandidate(candidate, _context, finalSnapshot) {
-			try {
-				return typeof candidate === "string" && choices.includes(candidate) && ownerCheck(opcode, argument, candidate, finalSnapshot) ? [] : invalid();
-			} catch {
-				return invalid();
-			}
-		}
-	};
-}
-function ownerCheck(opcode, argument, candidate, snapshot) {
-	if (argument === "REFRESH_US") {
-		const rounded = Math.round(number(candidate));
-		return Number.isFinite(rounded) && rounded > 0;
-	}
-	if (opcode === "patternReferenceJson" && (argument === "SIGMA_METERS" || argument === "MEASURED_BY")) {
-		const sigma = argument === "SIGMA_METERS" ? number(candidate) : snapshotNumber(snapshot, "SIGMA_METERS");
-		const measuredBy = argument === "MEASURED_BY" ? String(candidate).trim() : snapshotText(snapshot, "MEASURED_BY");
+/** What the blocks accept beyond the schema. A reporter beside the edited input refuses the save. */
+function validate$1(opcode, argument, _candidate, snapshot) {
+	if (argument === "REFRESH_US") return Math.round(fixedNumberAt(snapshot, "REFRESH_US")) > 0;
+	if (opcode === "patternReferenceJson") {
+		const sigma = fixedNumberAt(snapshot, "SIGMA_METERS");
+		const measuredBy = fixedTextAt(snapshot, "MEASURED_BY").trim();
 		return sigma >= 0 && [
 			"tape",
 			"laser",
@@ -9808,62 +9854,13 @@ function ownerCheck(opcode, argument, candidate, snapshot) {
 	}
 	return true;
 }
-var extensionId = "kubohiroyatimespacesync";
-var validationContext = () => ({
-	consumerId: "turbowarp-time-space-sync",
-	nowMs: 0,
-	settings: null
-});
-var fixedInputEditors = [
-	{
-		apiVersion: 1,
-		extensionId,
-		editorId: "startOpticalTimeDecoder-fixed",
-		opcodes: [`${extensionId}_startOpticalTimeDecoder`],
-		contractId: "turbowarp-time-space-sync/startOpticalTimeDecoder",
-		contractRevision: "1",
-		validationContext,
-		readOnlyArguments: [],
-		bindings: [numericBinding("startOpticalTimeDecoder", "SECONDS"), numericBinding("startOpticalTimeDecoder", "REFRESH_US")]
-	},
-	{
-		apiVersion: 1,
-		extensionId,
-		editorId: "calibrateOpticalTimeDecoder-fixed",
-		opcodes: [`${extensionId}_calibrateOpticalTimeDecoder`],
-		contractId: "turbowarp-time-space-sync/calibrateOpticalTimeDecoder",
-		contractRevision: "1",
-		validationContext,
-		readOnlyArguments: [],
-		bindings: [numericBinding("calibrateOpticalTimeDecoder", "SECONDS")]
-	},
-	{
-		apiVersion: 1,
-		extensionId,
-		editorId: "measurePatternCorners-fixed",
-		opcodes: [`${extensionId}_measurePatternCorners`],
-		contractId: "turbowarp-time-space-sync/measurePatternCorners",
-		contractRevision: "1",
-		validationContext,
-		readOnlyArguments: [],
-		bindings: [numericBinding("measurePatternCorners", "SECONDS")]
-	},
-	{
-		apiVersion: 1,
-		extensionId,
-		editorId: "patternReferenceJson-fixed",
-		opcodes: [`${extensionId}_patternReferenceJson`],
-		contractId: "turbowarp-time-space-sync/patternReferenceJson",
-		contractRevision: "1",
-		validationContext,
-		readOnlyArguments: [],
-		bindings: [numericBinding("patternReferenceJson", "SIGMA_METERS"), enumBinding("patternReferenceJson", "MEASURED_BY", [
-			"tape",
-			"laser",
-			"nominal"
-		], "trim")]
-	}
-];
+var fixedInputEditors = createFixedInputOwnerEditors({
+	extensionId: extensionConfig.id,
+	repository: "turbowarp-time-space-sync",
+	schemas: block_editor_fixed_inputs_schema_default,
+	projectChoice: (_opcode, _argument, value) => value.trim(),
+	validate: validate$1
+}).options();
 function deepFreeze(value) {
 	if (value !== null && typeof value === "object") {
 		Object.values(value).forEach(deepFreeze);
@@ -11048,21 +11045,6 @@ function validateCameraModelSource(source, context) {
 		})
 	};
 }
-function checkedSource(value) {
-	return value.result.kind === "valid" ? {
-		source: value.source,
-		result: {
-			kind: "valid",
-			diagnostics: []
-		}
-	} : {
-		source: value.source,
-		result: {
-			kind: value.result.kind,
-			diagnostics: value.result.diagnostics
-		}
-	};
-}
 function createSourceEditorOptions(nowMs = Date.now) {
 	const context = () => ({
 		consumerId: extensionConfig.id,
@@ -11089,7 +11071,7 @@ function createSourceEditorOptions(nowMs = Date.now) {
 						data: decoded.data
 					};
 				},
-				validateSource: (source, context) => checkedSource(validatePlacementSource(source, "reference", context))
+				validateSource: (source, context) => validatePlacementSource(source, "reference", context)
 			}],
 			validationContext: context
 		},
@@ -11112,7 +11094,7 @@ function createSourceEditorOptions(nowMs = Date.now) {
 						data: decoded.data
 					};
 				},
-				validateSource: (source, context) => checkedSource(validatePlacementSource(source, "observation", context))
+				validateSource: (source, context) => validatePlacementSource(source, "observation", context)
 			}],
 			validationContext: context
 		},
@@ -11129,7 +11111,7 @@ function createSourceEditorOptions(nowMs = Date.now) {
 					schemaBundle: cameraModelSchemaBundle
 				}],
 				decode: decodeCameraModelSource,
-				validateSource: (source, context) => checkedSource(validateCameraModelSource(source, context))
+				validateSource: (source, context) => validateCameraModelSource(source, context)
 			}],
 			validationContext: context
 		}
