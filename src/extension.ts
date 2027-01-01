@@ -1,5 +1,7 @@
-import {fixedInputEditors, registerFixedInputEditors} from './fixed-input-editors.js';
-import {registerSourceEditors} from './source-editors.js';
+import {registerBlockEditors} from '@kubohiroya/turbowarp-extension-data-editor';
+import {listen} from '@kubohiroya/turbowarp-runtime-adapter/extension';
+import {fixedInputEditors} from './fixed-input-editors.js';
+import {createSourceEditorOptions} from './source-editors.js';
 import {featureFlags} from '../config/feature-flags.js';
 import definitions from './block-definitions.json';
 import {LocalMonotonicClock, SessionClock} from './clock/index.js';
@@ -141,26 +143,6 @@ export class TimeSpaceSyncExtension implements TurboWarpExtension {
   private placement: PlacementResult | undefined;
   private placementErrorCode = '';
 
-  private removeSourceEditors: () => void = () => {};
-  private removeFixedEditors: () => void = () => {};
-  /**
-   * Loading a project disposes the runtime, which releases the editor registrations, but the
-   * extension stays loaded for the next project. Register them again once that project has loaded.
-   */
-  private editorsReleased = false;
-  private readonly restoreEditors = (): void => {
-    if (!this.editorsReleased) return;
-    this.editorsReleased = false;
-    try {
-      this.registerEditors();
-    } catch (error) {
-      // The VM emits PROJECT_LOADED while it loads the project, so throwing here would fail that load.
-      this.removeEditors();
-      this.editorsReleased = true;
-      console.error('The editors were not registered again:', error);
-    }
-  };
-
   public constructor(options: TimeSpaceSyncExtensionOptions = {}) {
     this.runtime = options.runtime ?? Scratch.vm?.runtime ?? ({} as TurboWarpRuntime);
     this.opticalTimeEnabled = options.opticalTimeEnabled ?? featureFlags.opticalTimeSyncV1;
@@ -175,26 +157,18 @@ export class TimeSpaceSyncExtension implements TurboWarpExtension {
     this.createFramePump = options.createFramePump;
     this.createRegionReader = options.createRegionReader;
     this.schedule = options.schedule;
-    try {
-      this.registerEditors();
-      this.publishCapability();
-      this.watchRuntime();
-    } catch (error) {
-      this.removeEditors();
-      throw error;
-    }
+    this.registerEditors();
+    this.publishCapability();
+    this.watchRuntime();
   }
 
+  /** Nothing disposes this extension for good, so the editors come back with every project. */
   private registerEditors(): void {
-    this.removeSourceEditors = this.placementEnabled ? registerSourceEditors(Scratch) : () => {};
     const visibleOpcodes = new Set(blockDefinitions.filter(block => this.featureEnabled(block.feature)).map(block => `${extensionConfig.id}_${block.opcode}`));
-    this.removeFixedEditors = registerFixedInputEditors(typeof Scratch === 'undefined' ? undefined : Scratch,
-      fixedInputEditors.filter(editor => editor.opcodes.every(opcode => visibleOpcodes.has(opcode))), this.runtime);
-  }
-
-  private removeEditors(): void {
-    this.removeFixedEditors();
-    this.removeSourceEditors();
+    registerBlockEditors(typeof Scratch === 'undefined' ? undefined : Scratch, this.runtime, {
+      fixedInputs: () => fixedInputEditors.filter(editor => editor.opcodes.every(opcode => visibleOpcodes.has(opcode))),
+      sourceEditors: () => this.placementEnabled ? createSourceEditorOptions() : []
+    });
   }
 
   public getInfo(): Record<string, unknown> {
@@ -837,20 +811,7 @@ export class TimeSpaceSyncExtension implements TurboWarpExtension {
       this.clearPlacement();
       this.acknowledgement = undefined;
     };
-    // Nothing disposes this extension for good, so the editors come back with every project.
-    const listeners: Record<string, () => void> = {
-      PROJECT_STOP_ALL: stop,
-      PROJECT_LOADED: () => {
-        stop();
-        this.restoreEditors();
-      },
-      RUNTIME_DISPOSED: () => {
-        stop();
-        this.removeEditors();
-        this.editorsReleased = true;
-      }
-    };
-    for (const [event, listener] of Object.entries(listeners)) this.runtime.on?.(event, listener);
+    listen(this.runtime, {PROJECT_STOP_ALL: stop, PROJECT_LOADED: stop, RUNTIME_DISPOSED: stop});
   }
 
   private toScratchBlock(block: BlockDefinition): Record<string, unknown> {

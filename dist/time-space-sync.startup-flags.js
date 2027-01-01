@@ -3,7 +3,7 @@
 // Description: Optical time correspondence and camera placement calibration.
 // By: Hiroya Kubo
 // License: MPL-2.0
-// Version: 0.8.9
+// Version: 0.8.10
 // Package: @kubohiroya/turbowarp-time-space-sync
 // Repository: https://github.com/kubohiroya/turbowarp-time-space-sync
 // Unsandboxed: required
@@ -17,7 +17,7 @@ try {
 // Description: Optical time correspondence and camera placement calibration.
 // By: Hiroya Kubo
 // License: MPL-2.0
-// Version: 0.8.9
+// Version: 0.8.10
 // Package: @kubohiroya/turbowarp-time-space-sync
 // Repository: https://github.com/kubohiroya/turbowarp-time-space-sync
 
@@ -63,6 +63,18 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 	enumerable: true
 }) : target, mod));
 var __toCommonJS = (mod) => __hasOwnProp.call(mod, "module.exports") ? mod["module.exports"] : __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+/** For a standalone script, before it registers an extension that cannot work in the sandbox. */
+function requireUnsandboxed({ extensions }, { name, unsandboxed }) {
+	if (unsandboxed && !extensions.unsandboxed) throw new Error(`${name} must run unsandboxed. When TurboWarp asks to load it, choose to run it without the sandbox.`);
+}
+/** Listens until the returned function is called. Does nothing without a runtime. */
+function listen(runtime, listeners) {
+	for (const [event, listener] of Object.entries(listeners)) runtime?.on?.(event, listener);
+	return () => {
+		const off = runtime?.off ?? runtime?.removeListener;
+		for (const [event, listener] of Object.entries(listeners)) off?.call(runtime, event, listener);
+	};
+}
 var extensionConfig = {
 	id: "kubohiroyatimespacesync",
 	slug: "time-space-sync",
@@ -9510,6 +9522,100 @@ function parseFixedNumberInput(input) {
 		value
 	}) : invalidNumber;
 }
+var methods = {
+	fixedInputs: "registerFixedInputEditor",
+	schemaBundles: "registerSchemaBundle",
+	sourceEditors: "registerSourceEditor"
+};
+/** Registers at once, and again for each project until disposed. Kinds that the GUI lacks are left out. */
+function startRegistration(scratch, runtime, definitions) {
+	const { gui = {} } = scratch || {};
+	const api = gui.blockEditors;
+	if (!api || api.apiVersion !== 1) return void 0;
+	const kinds = Object.keys(methods).filter((kind) => definitions[kind] && typeof api[methods[kind]] === "function");
+	if (!kinds.length) return void 0;
+	const events = runtime || {};
+	const removers = [];
+	let registered = false;
+	let disposed = false;
+	let between = false;
+	const release = () => {
+		registered = false;
+		for (const remove of removers.splice(0).reverse()) remove();
+	};
+	const read = () => kinds.map((kind) => [methods[kind], definitions[kind]()]);
+	const add = (groups) => {
+		registered = true;
+		try {
+			for (const [method, group] of groups) for (const definition of group) {
+				const remove = api[method](definition);
+				if (typeof remove !== "function") throw new TypeError("Invalid block editor registration disposer.");
+				removers.push(remove);
+			}
+		} catch (error) {
+			release();
+			throw error;
+		}
+	};
+	const register = () => {
+		if (!disposed && !registered) add(read());
+	};
+	const refresh = () => {
+		if (disposed || between) return;
+		const groups = read();
+		release();
+		add(groups);
+	};
+	const restore = () => {
+		between = false;
+		try {
+			register();
+		} catch (error) {
+			console.error("Block editors were not registered again:", error);
+		}
+	};
+	const suspend = () => {
+		between = true;
+		release();
+	};
+	const dispose = () => {
+		if (disposed) return;
+		disposed = true;
+		if (events.off) {
+			events.off("RUNTIME_DISPOSED", suspend);
+			events.off("PROJECT_LOADED", restore);
+		}
+		release();
+	};
+	try {
+		register();
+		if (events.on) {
+			events.on("RUNTIME_DISPOSED", suspend);
+			events.on("PROJECT_LOADED", restore);
+		}
+	} catch (error) {
+		dispose();
+		throw error;
+	}
+	return {
+		register,
+		refresh,
+		betweenProjects: () => between,
+		dispose
+	};
+}
+/**
+* Registers fixed-input, JSON argument and source editors together, and again for each project,
+* until disposed. An extension that does this itself must stop, or its editors are registered
+* twice. Returns `undefined` when the GUI has none of the given kinds.
+*/
+function registerBlockEditors(scratch, runtime, definitions) {
+	const registration = startRegistration(scratch, runtime, definitions);
+	return registration && {
+		refresh: registration.refresh,
+		dispose: registration.dispose
+	};
+}
 var block_editor_fixed_inputs_schema_default = {
 	$schema: "https://json-schema.org/draft/2020-12/schema",
 	$id: "https://kubohiroya.github.io/turbowarp-time-space-sync/schemas/block-editor-fixed-inputs.schema.json",
@@ -9758,33 +9864,6 @@ var fixedInputEditors = [
 		], "trim")]
 	}
 ];
-/** Register metadata only; the GUI startup capability owns editor activation. */
-function registerFixedInputEditors(scratch, definitions, runtimeOverride) {
-	const host = scratch;
-	const api = host?.gui?.blockEditors;
-	if (!definitions.length || api?.apiVersion !== 1 || typeof api.registerFixedInputEditor !== "function") return () => {};
-	const runtime = runtimeOverride ?? host?.vm?.runtime;
-	const removers = [];
-	let active = true;
-	const dispose = () => {
-		if (!active) return;
-		active = false;
-		runtime?.off?.("RUNTIME_DISPOSED", dispose);
-		for (const remove of removers.splice(0).reverse()) remove();
-	};
-	try {
-		for (const definition of definitions) {
-			const remove = api.registerFixedInputEditor.call(api, definition);
-			if (typeof remove !== "function") throw new TypeError("Invalid fixed input registration disposer.");
-			removers.push(remove);
-		}
-		runtime?.on?.("RUNTIME_DISPOSED", dispose);
-	} catch (error) {
-		dispose();
-		throw error;
-	}
-	return dispose;
-}
 function deepFreeze(value) {
 	if (value !== null && typeof value === "object") {
 		Object.values(value).forEach(deepFreeze);
@@ -11055,25 +11134,6 @@ function createSourceEditorOptions(nowMs = Date.now) {
 			validationContext: context
 		}
 	];
-}
-/** Optional capability: old GUIs continue executing blocks without editor registration. */
-function registerSourceEditors(scratch, nowMs = Date.now) {
-	const api = scratch?.gui?.blockEditors;
-	if (api?.apiVersion !== 1 || typeof api.registerSourceEditor !== "function") return () => {};
-	const removers = [];
-	try {
-		for (const options of createSourceEditorOptions(nowMs)) removers.push(api.registerSourceEditor(options));
-	} catch {
-		for (const remove of removers.reverse()) remove();
-		return () => {};
-	}
-	let active = true;
-	return () => {
-		if (active) {
-			active = false;
-			for (const remove of removers.reverse()) remove();
-		}
-	};
 }
 var overrides = globalThis.__TWTSS_FEATURE_FLAGS__;
 var featureFlags = Object.freeze({
@@ -15664,20 +15724,6 @@ var TimeSpaceSyncExtension = class {
 		this.placementObservations = [];
 		this.cameraModels = /* @__PURE__ */ new Map();
 		this.placementErrorCode = "";
-		this.removeSourceEditors = () => {};
-		this.removeFixedEditors = () => {};
-		this.editorsReleased = false;
-		this.restoreEditors = () => {
-			if (!this.editorsReleased) return;
-			this.editorsReleased = false;
-			try {
-				this.registerEditors();
-			} catch (error) {
-				this.removeEditors();
-				this.editorsReleased = true;
-				console.error("The editors were not registered again:", error);
-			}
-		};
 		this.runtime = options.runtime ?? Scratch.vm?.runtime ?? {};
 		this.opticalTimeEnabled = options.opticalTimeEnabled ?? featureFlags.opticalTimeSyncV1;
 		this.placementEnabled = options.placementEnabled ?? featureFlags.placementSolveV1;
@@ -15691,23 +15737,17 @@ var TimeSpaceSyncExtension = class {
 		this.createFramePump = options.createFramePump;
 		this.createRegionReader = options.createRegionReader;
 		this.schedule = options.schedule;
-		try {
-			this.registerEditors();
-			this.publishCapability();
-			this.watchRuntime();
-		} catch (error) {
-			this.removeEditors();
-			throw error;
-		}
+		this.registerEditors();
+		this.publishCapability();
+		this.watchRuntime();
 	}
+	/** Nothing disposes this extension for good, so the editors come back with every project. */
 	registerEditors() {
-		this.removeSourceEditors = this.placementEnabled ? registerSourceEditors(Scratch) : () => {};
 		const visibleOpcodes = new Set(blockDefinitions.filter((block) => this.featureEnabled(block.feature)).map((block) => `${extensionConfig.id}_${block.opcode}`));
-		this.removeFixedEditors = registerFixedInputEditors(typeof Scratch === "undefined" ? void 0 : Scratch, fixedInputEditors.filter((editor) => editor.opcodes.every((opcode) => visibleOpcodes.has(opcode))), this.runtime);
-	}
-	removeEditors() {
-		this.removeFixedEditors();
-		this.removeSourceEditors();
+		registerBlockEditors(typeof Scratch === "undefined" ? void 0 : Scratch, this.runtime, {
+			fixedInputs: () => fixedInputEditors.filter((editor) => editor.opcodes.every((opcode) => visibleOpcodes.has(opcode))),
+			sourceEditors: () => this.placementEnabled ? createSourceEditorOptions() : []
+		});
 	}
 	getInfo() {
 		return {
@@ -16207,19 +16247,11 @@ var TimeSpaceSyncExtension = class {
 			this.clearPlacement();
 			this.acknowledgement = void 0;
 		};
-		const listeners = {
+		listen(this.runtime, {
 			PROJECT_STOP_ALL: stop,
-			PROJECT_LOADED: () => {
-				stop();
-				this.restoreEditors();
-			},
-			RUNTIME_DISPOSED: () => {
-				stop();
-				this.removeEditors();
-				this.editorsReleased = true;
-			}
-		};
-		for (const [event, listener] of Object.entries(listeners)) this.runtime.on?.(event, listener);
+			PROJECT_LOADED: stop,
+			RUNTIME_DISPOSED: stop
+		});
 	}
 	toScratchBlock(block) {
 		return {
@@ -16254,7 +16286,7 @@ function readJson(value) {
 		return;
 	}
 }
-if (extensionConfig.unsandboxed && !Scratch.extensions.unsandboxed) throw new Error(`${extensionConfig.name} must run unsandboxed.`);
+requireUnsandboxed(Scratch, extensionConfig);
 Scratch.extensions.register(new TimeSpaceSyncExtension());
 
 })(Scratch);

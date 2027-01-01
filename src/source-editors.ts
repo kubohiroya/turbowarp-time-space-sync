@@ -15,18 +15,3 @@ export function createSourceEditorOptions(nowMs: () => number = Date.now): reado
     {apiVersion: 1, extensionId: extensionConfig.id, editorId: 'camera-model-source', opcodes: ["setCameraModel"].map(opcode => `${extensionConfig.id}_${opcode}`), bindings: [{argument: 'MODEL_JSON', variants: [{variantId: 'json', format: 'json', schemaBundle: cameraModelSchemaBundle}], decode: decodeCameraModelSource, validateSource: (source, context) => checkedSource(validateCameraModelSource(source, context))}], validationContext: context}
   ];
 }
-
-/** Optional capability: old GUIs continue executing blocks without editor registration. */
-export function registerSourceEditors(scratch: unknown, nowMs: () => number = Date.now): () => void {
-  const api = (scratch as {gui?: {blockEditors?: {apiVersion?: number; registerSourceEditor?: (options: SourceEditorOptions) => () => void}}})?.gui?.blockEditors;
-  if (api?.apiVersion !== 1 || typeof api.registerSourceEditor !== 'function') return () => {};
-  const removers: (() => void)[] = [];
-  try {
-    for (const options of createSourceEditorOptions(nowMs)) removers.push(api.registerSourceEditor(options));
-  } catch {
-    for (const remove of removers.reverse()) remove();
-    return () => {};
-  }
-  let active = true;
-  return () => {if (active) {active = false; for (const remove of removers.reverse()) remove();}};
-}
