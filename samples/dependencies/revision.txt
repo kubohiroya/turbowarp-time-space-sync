@@ -1,1 +1,1 @@
-npm:@kubohiroya/turbowarp-camera-source@0.27.1
+npm:@kubohiroya/turbowarp-camera-source@0.28.0
