@@ -5,10 +5,11 @@ import {createFixedInputEditor, registerBlockEditors} from '@kubohiroya/turbowar
 import type {FixedBlockSnapshot, FixedInputEditorOptions, FixedInputDraft, JsonValue, LiteralValue, ArgumentSlot} from '@kubohiroya/turbowarp-extension-data-editor';
 import {compileSchemaBundle} from '@kubohiroya/turbowarp-extension-data-editor/schema';
 import {createBlockEditorService} from '@kubohiroya/turbowarp-extension-data-editor/rjsf';
-import {fixedInputEditors} from '../src/fixed-input-editors.js';
+import {createFixedInputEditors} from '../src/fixed-input-editors.js';
 import document from '../schemas/block-editor-fixed-inputs.schema.json' with {type:'json'};
 import definitions from '../src/block-definitions.json' with {type:'json'};
 const targets = {"editable": ["startOpticalTimeDecoder.SECONDS", "startOpticalTimeDecoder.REFRESH_US", "calibrateOpticalTimeDecoder.SECONDS", "measurePatternCorners.SECONDS", "patternReferenceJson.SIGMA_METERS", "patternReferenceJson.MEASURED_BY"], "readonly": []};
+const fixedInputEditors = createFixedInputEditors(false);
 const numeric = fixedInputEditors.flatMap(option=>option.bindings.filter(b=>b.control?.kind==='number').map(b=>({option,binding:b})));
 const definitionsByOpcode = definitions.blocks as readonly {opcode:string; arguments?:Readonly<Record<string,{defaultValue?:LiteralValue}>>}[];
 function fixture(option:FixedInputEditorOptions, values:Readonly<Record<string,LiteralValue|{kind:'reporter'}>>={}) {
@@ -137,4 +138,11 @@ it('does not fail the project load when the editors cannot be registered again',
     refuse = false;emit('RUNTIME_DISPOSED');emit('PROJECT_LOADED');
     expect(live.size).toBe(count);
   } finally {error.mockRestore();vi.unstubAllGlobals();}
+});
+
+it('names every input in the editor language without changing what is saved',()=>{
+ const controls=(japanese:boolean)=>createFixedInputEditors(japanese).flatMap(o=>o.bindings.map(b=>({key:o.opcodes[0]!.slice(o.extensionId.length+1)+'.'+b.argument,argument:b.argument,...b.control!})));
+ const ja=controls(true);const en=controls(false);
+ for(const [index,item] of ja.entries()){const other=en[index]!;expect(item.label,item.key).toMatch(/[ぁ-んァ-ヶ一-龠]/);expect(other.label,item.key).toMatch(/^[ -~µ×]+$/);expect(other.label).not.toBe(item.argument);expect(item.help===undefined).toBe(other.help===undefined);expect(item.choices).toEqual(other.choices);expect(item.kind).toBe(other.kind);}
+ const label=(key:string)=>ja.find(x=>x.key===key)?.label;expect(label('startOpticalTimeDecoder.SECONDS')).toBe('校正の時間（秒）');expect(label('measurePatternCorners.SECONDS')).toBe('測定の時間（秒）');
 });

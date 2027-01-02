@@ -3,7 +3,7 @@
 // Description: Optical time correspondence and camera placement calibration.
 // By: Hiroya Kubo
 // License: MPL-2.0
-// Version: 0.8.11
+// Version: 0.8.12
 // Package: @kubohiroya/turbowarp-time-space-sync
 // Repository: https://github.com/kubohiroya/turbowarp-time-space-sync
 
@@ -53,6 +53,7 @@ var __toCommonJS = (mod) => __hasOwnProp.call(mod, "module.exports") ? mod["modu
 function requireUnsandboxed({ extensions }, { name, unsandboxed }) {
 	if (unsandboxed && !extensions.unsandboxed) throw new Error(`${name} must run unsandboxed. When TurboWarp asks to load it, choose to run it without the sandbox.`);
 }
+var isJapanese = ({ translate }) => /^ja(?:-|$)/i.test(translate?.language ?? "");
 /** Listens until the returned function is called. Does nothing without a runtime. */
 function listen(runtime, listeners) {
 	for (const [event, listener] of Object.entries(listeners)) runtime?.on?.(event, listener);
@@ -9534,7 +9535,10 @@ var validateCandidate = ({ argument, validate }, accepts) => (candidate, _contex
 		message: "Check this value before saving."
 	}];
 };
-var labelled = ({ label }) => label === void 0 ? {} : { label };
+var labelled = ({ label, help }) => ({
+	...label === void 0 ? {} : { label },
+	...help === void 0 ? {} : { help }
+});
 /** A number input: old spellings are shown, and only a strict new number is written. */
 function fixedNumberBinding(options) {
 	return {
@@ -9725,11 +9729,15 @@ function schemaBundle(owner, opcode, argument, schema) {
 	};
 }
 function binding(owner, opcode, argument, schema) {
+	var _a, _b;
 	const { projectChoice = (_opcode, _argument, value) => value, validate = () => true } = owner;
+	const { label, help } = (_b = (_a = owner.describe) === null || _a === void 0 ? void 0 : _a.call(owner, opcode, argument)) !== null && _b !== void 0 ? _b : {};
 	const numeric = isNumeric(schema);
 	const options = {
 		argument,
 		schemaBundle: schemaBundle(owner, opcode, argument, schema),
+		...label === void 0 ? {} : { label },
+		...help === void 0 ? {} : { help },
 		validate: (candidate, snapshot) => (!numeric || inBounds(schema, candidate)) && validate(opcode, argument, candidate, snapshot)
 	};
 	return numeric ? fixedNumberBinding(options) : fixedChoiceBinding({
@@ -9840,12 +9848,60 @@ function validate$1(opcode, argument, _candidate, snapshot) {
 	}
 	return true;
 }
-var fixedInputEditors = createFixedInputOwnerEditors({
+/** What the editing form calls each input, and the rules its schema cannot state. */
+var inputTexts = {
+	SECONDS: {
+		ja: {
+			label: "校正の時間（秒）",
+			help: "既定のパターンでは6.2秒以上にします。短いと校正に失敗します。"
+		},
+		en: {
+			label: "Calibration time (s)",
+			help: "The default pattern needs at least 6.2 seconds, or calibration fails."
+		}
+	},
+	"measurePatternCorners.SECONDS": {
+		ja: { label: "測定の時間（秒）" },
+		en: { label: "Measuring time (s)" }
+	},
+	REFRESH_US: {
+		ja: {
+			label: "表示のリフレッシュ間隔（マイクロ秒）",
+			help: "0より大きくします。60Hzの画面では16667です。"
+		},
+		en: {
+			label: "Display refresh interval (µs)",
+			help: "Must be greater than 0. A 60 Hz display uses 16667."
+		}
+	},
+	SIGMA_METERS: {
+		ja: {
+			label: "測定の標準偏差（m）",
+			help: "測定方法が nominal のときは、0より大きくします。"
+		},
+		en: {
+			label: "Standard deviation of the measurement (m)",
+			help: "Must be greater than 0 when the method is nominal."
+		}
+	},
+	MEASURED_BY: {
+		ja: {
+			label: "測定方法",
+			help: "tape は巻尺、laser はレーザー距離計、nominal は測っていない公称値です。"
+		},
+		en: {
+			label: "How it was measured",
+			help: "tape and laser are measurements; nominal is a stated size."
+		}
+	}
+};
+var createFixedInputEditors = (japanese) => createFixedInputOwnerEditors({
 	extensionId: extensionConfig.id,
 	repository: "turbowarp-time-space-sync",
 	schemas: block_editor_fixed_inputs_schema_default,
 	projectChoice: (_opcode, _argument, value) => value.trim(),
-	validate: validate$1
+	validate: validate$1,
+	describe: (opcode, argument) => (inputTexts[`${opcode}.${argument}`] ?? inputTexts[argument])?.[japanese ? "ja" : "en"]
 }).options();
 function deepFreeze(value) {
 	if (value !== null && typeof value === "object") {
@@ -15713,7 +15769,7 @@ var TimeSpaceSyncExtension = class {
 	registerEditors() {
 		const visibleOpcodes = new Set(blockDefinitions.filter((block) => this.featureEnabled(block.feature)).map((block) => `${extensionConfig.id}_${block.opcode}`));
 		registerBlockEditors(typeof Scratch === "undefined" ? void 0 : Scratch, this.runtime, {
-			fixedInputs: () => fixedInputEditors.filter((editor) => editor.opcodes.every((opcode) => visibleOpcodes.has(opcode))),
+			fixedInputs: () => createFixedInputEditors(isJapanese(Scratch)).filter((editor) => editor.opcodes.every((opcode) => visibleOpcodes.has(opcode))),
 			sourceEditors: () => this.placementEnabled ? createSourceEditorOptions() : []
 		});
 	}
