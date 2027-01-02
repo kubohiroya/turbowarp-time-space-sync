@@ -1,6 +1,6 @@
 import {registerBlockEditors} from '@kubohiroya/turbowarp-extension-data-editor';
-import {listen} from '@kubohiroya/turbowarp-runtime-adapter/extension';
-import {fixedInputEditors} from './fixed-input-editors.js';
+import {isJapanese, listen} from '@kubohiroya/turbowarp-runtime-adapter/extension';
+import {createFixedInputEditors} from './fixed-input-editors.js';
 import {createSourceEditorOptions} from './source-editors.js';
 import {featureFlags} from '../config/feature-flags.js';
 import definitions from './block-definitions.json';
@@ -166,7 +166,7 @@ export class TimeSpaceSyncExtension implements TurboWarpExtension {
   private registerEditors(): void {
     const visibleOpcodes = new Set(blockDefinitions.filter(block => this.featureEnabled(block.feature)).map(block => `${extensionConfig.id}_${block.opcode}`));
     registerBlockEditors(typeof Scratch === 'undefined' ? undefined : Scratch, this.runtime, {
-      fixedInputs: () => fixedInputEditors.filter(editor => editor.opcodes.every(opcode => visibleOpcodes.has(opcode))),
+      fixedInputs: () => createFixedInputEditors(isJapanese(Scratch)).filter(editor => editor.opcodes.every(opcode => visibleOpcodes.has(opcode))),
       sourceEditors: () => this.placementEnabled ? createSourceEditorOptions() : []
     });
   }
